@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PDF編集デスク（モバイル）</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --ink: #1e2a3a;
+    --indigo: #2b4c7e;
+    --indigo-deep: #1f3a5f;
+    --desk: #e9ecef;
+    --paper: #ffffff;
+    --line: #c9d0d8;
+    --muted: #6b7787;
+    --select: #2b4c7e;
+    --danger: #a54242;
+    --radius: 8px;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic Medium", "Yu Gothic", "Meiryo", sans-serif;
+    background: var(--desk);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    overscroll-behavior: none;
+  }
+
+  /* ── ヘッダー ───────────────────────── */
+  header {
+    background: var(--indigo-deep);
+    color: #fff;
+    padding: 10px 12px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  header h1 {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1;
+    min-width: 0;
+  }
+  header h1::before {
+    content: "";
+    flex: none;
+    width: 9px; height: 13px;
+    background: #fff;
+    border-radius: 1px;
+    box-shadow: 3px -3px 0 rgba(255,255,255,.45);
+  }
+
+  button {
+    font: inherit;
+    font-size: 13px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+  button:disabled { opacity: .4; }
+  .btn-primary { background: #fff; color: var(--indigo-deep); font-weight: 600; }
+  .btn-ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.5); }
+
+  .countbar {
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    padding: 6px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .countbar button { min-height: 32px; padding: 4px 10px; font-size: 12px; background: #f1f4f8; color: var(--indigo-deep); border: 1px solid var(--line); }
+
+  /* ── 作業面 ─────────────────────────── */
+  main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    padding-bottom: calc(120px + var(--safe-bottom));
+    -webkit-overflow-scrolling: touch;
+  }
+  #dropzone {
+    margin: 40px auto;
+    max-width: 420px;
+    border: 2px dashed var(--line);
+    border-radius: 12px;
+    background: rgba(255,255,255,.6);
+    padding: 44px 24px;
+    text-align: center;
+    color: var(--muted);
+  }
+  #dropzone strong { color: var(--indigo-deep); font-size: 15px; display: block; margin-bottom: 10px; }
+  #dropzone small { font-size: 12px; line-height: 1.7; display: block; margin-bottom: 18px; }
+  #dropzone .btn-primary { background: var(--indigo-deep); color: #fff; padding: 12px 24px; font-size: 14px; }
+
+  #grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  @media (min-width: 480px) { #grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 700px) { #grid { grid-template-columns: repeat(4, 1fr); } }
+
+  .page-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 6px;
+    box-shadow: 0 1px 3px rgba(30,42,58,.10);
+    position: relative;
+  }
+  .page-card.selected {
+    border-color: var(--select);
+    box-shadow: 0 0 0 2px var(--select);
+  }
+
+  .thumb-wrap {
+    aspect-ratio: 1 / 1.3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #f4f6f8;
+    border-radius: 4px;
+  }
+  .thumb-wrap canvas { max-width: 100%; max-height: 100%; }
+
+  .checkmark {
+    position: absolute;
+    top: 8px; left: 8px;
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    background: var(--select);
+    color: #fff;
+    font-size: 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .page-card.selected .checkmark { display: flex; }
+
+  .card-meta {
+    margin: 5px 2px 4px;
+    font-size: 10.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .card-meta .num { font-weight: 700; color: var(--indigo-deep); }
+  .card-meta .src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .card-actions {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+  }
+  .icon-btn {
+    min-height: 36px;
+    padding: 0;
+    border-radius: 6px;
+    background: #eef2f7;
+    color: var(--indigo-deep);
+    font-size: 15px;
+    border: 1px solid var(--line);
+  }
+  .icon-btn:active { background: #dde5ee; }
+  .icon-btn.del { color: var(--danger); }
+
+  /* ── 下部固定バー ───────────────────── */
+  .bottombar {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    padding: 8px 10px calc(8px + var(--safe-bottom));
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    z-index: 40;
+  }
+  .bottombar button { flex: none; font-size: 12.5px; }
+  .btn-sub { background: #f1f4f8; color: var(--indigo-deep); border: 1px solid var(--line); }
+  .btn-danger { background: #fdf1f1; color: var(--danger); border: 1px solid #e5c9c9; }
+  .btn-export { background: var(--indigo-deep); color: #fff; font-weight: 600; }
+
+  #toast {
+    position: fixed;
+    bottom: calc(96px + var(--safe-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--ink);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s;
+    z-index: 200;
+    max-width: 86vw;
+    text-align: center;
+  }
+  #toast.show { opacity: 1; }
+
+  /* ── ビューア ───────────────────────── */
+  #viewer {
+    position: fixed;
+    inset: 0;
+    background: rgba(20,27,38,.95);
+    z-index: 100;
+    display: none;
+    flex-direction: column;
+  }
+  #viewer.open { display: flex; }
+  .viewer-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    color: #dfe6ef;
+    font-size: 12px;
+  }
+  .viewer-bar .vtitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vbtn { background: rgba(255,255,255,.14); color: #fff; border: none; min-width: 40px; }
+  .viewer-stage {
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 12px;
+    touch-action: pan-x pan-y;
+  }
+  .viewer-stage canvas { background: #fff; box-shadow: 0 6px 30px rgba(0,0,0,.5); margin: auto; }
+  .viewer-foot {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 10px calc(10px + var(--safe-bottom));
+    color: #aab6c5;
+    font-size: 12px;
+    align-items: center;
+  }
+
+  /* ── 書き出しダイアログ ─────────────── */
+  #exportModal {
+    position: fixed; inset: 0;
+    background: rgba(20,27,38,.55);
+    z-index: 150;
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  #exportModal.open { display: flex; }
+  .modal-card {
+    background: var(--paper);
+    border-radius: 14px 14px 0 0;
+    width: 100%;
+    max-width: 520px;
+    padding: 20px 20px calc(20px + var(--safe-bottom));
+  }
+  .modal-card h2 { font-size: 16px; color: var(--indigo-deep); margin-bottom: 4px; }
+  .modal-card .target { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .field input {
+    width: 100%;
+    font: inherit;
+    font-size: 16px; /* iOSの自動ズーム防止 */
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .pw-note {
+    font-size: 11.5px; line-height: 1.6; color: var(--muted);
+    background: #f4f6f9; border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 9px 11px;
+    margin: 2px 0 14px; display: none;
+  }
+  .pw-note.show { display: block; }
+  .modal-actions { display: flex; gap: 8px; }
+  .modal-actions button { flex: 1; min-height: 46px; }
+  .btn-cancel { background: #f1f4f8; color: var(--ink); border: 1px solid var(--line); }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PDF編集デスク</h1>
+  <button class="btn-ghost" id="btnAdd">＋ 追加</button>
+  <button class="btn-primary" id="btnExportAll" disabled>結合して書き出し</button>
+</header>
+
+<div class="countbar">
+  <span id="countLabel">ページ 0</span>
+  <button id="btnClear" disabled>すべて消去</button>
+</div>
+
+<main>
+  <div id="dropzone">
+    <strong>PDFを読み込んで編集</strong>
+    <small>複数ファイル可。ページの並べ替え・回転・削除・抽出・閲覧ができます。処理はすべてこの端末内で完結し、ファイルは外部に送信されません。</small>
+    <button class="btn-primary" id="btnAdd2">PDFを選択</button>
+  </div>
+  <div id="grid" hidden></div>
+</main>
+
+<div class="bottombar">
+  <button class="btn-sub" id="btnSelAll" disabled>全選択</button>
+  <button class="btn-sub" id="btnSelNone" disabled>解除</button>
+  <button class="btn-sub" id="btnRotSel" disabled>⟳ 回転</button>
+  <button class="btn-danger" id="btnDelSel" disabled>削除</button>
+  <button class="btn-export" id="btnExportSel" disabled>選択を書き出し</button>
+</div>
+
+<div id="toast" role="status"></div>
+
+<!-- ビューア -->
+<div id="viewer" role="dialog" aria-label="ページ閲覧">
+  <div class="viewer-bar">
+    <span id="vIndex">– / –</span>
+    <span class="vtitle" id="vTitle"></span>
+    <button class="vbtn" id="vClose">✕</button>
+  </div>
+  <div class="viewer-stage" id="vStage"><canvas id="vCanvas"></canvas></div>
+  <div class="viewer-foot">
+    <button class="vbtn" id="vPrev">‹ 前</button>
+    <button class="vbtn" id="vZoomOut">−</button>
+    <button class="vbtn" id="vZoomFit">合わせる</button>
+    <button class="vbtn" id="vZoomIn">＋</button>
+    <button class="vbtn" id="vNext">次 ›</button>
+  </div>
+</div>
+
+<!-- 書き出しダイアログ -->
+<div id="exportModal">
+  <div class="modal-card" role="dialog" aria-label="書き出し設定">
+    <h2>書き出し設定</h2>
+    <div class="target" id="exportTarget"></div>
+    <div class="field">
+      <label for="pw1">パスワード保護（任意・空欄なら保護なし）</label>
+      <input type="password" id="pw1" autocomplete="new-password" placeholder="開くためのパスワード">
+    </div>
+    <div class="field">
+      <label for="pw2">パスワード（確認）</label>
+      <input type="password" id="pw2" autocomplete="new-password" placeholder="もう一度入力">
+    </div>
+    <div class="pw-note" id="pwNote">
+      パスワード保護付きの書き出しでは、各ページを高解像度の画像に変換してからPDF化します。閲覧・印刷の品質は保たれますが、<b>文字の検索・コピーはできなくなり</b>、ファイルサイズが大きくなる場合があります。
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="btnModalCancel">キャンセル</button>
+      <button class="btn-export" id="btnModalExport">書き出す</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="application/pdf" multiple hidden>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const { PDFDocument, degrees } = PDFLib;
+const { jsPDF } = window.jspdf;
+
+// ---- 状態 -------------------------------------------------
+const files = new Map();
+let pages = [];
+let nextFileId = 1, nextPageId = 1;
+
+let viewerIndex = -1;
+let viewerZoom = null;
+let viewerRenderToken = 0;
+let pendingExport = null;
+
+// ---- 要素 -------------------------------------------------
+const $ = id => document.getElementById(id);
+const grid = $("grid"), dropzone = $("dropzone"), fileInput = $("fileInput");
+const toast = $("toast");
+const viewer = $("viewer"), vCanvas = $("vCanvas"), vStage = $("vStage");
+const exportModal = $("exportModal");
+let toastTimer = null;
+
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
+}
+
+// ---- 読み込み ---------------------------------------------
+async function addFiles(fileList) {
+  const pdfs = [...fileList].filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+  if (!pdfs.length) { showToast("PDFファイルを選択してください"); return; }
+  for (const f of pdfs) {
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const fileId = nextFileId++;
+      const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+      files.set(fileId, { name: f.name, bytes, doc });
+      const newPages = [];
+      for (let i = 0; i < doc.numPages; i++) {
+        newPages.push({ id: nextPageId++, fileId, pageIndex: i, rotation: 0, selected: false });
+      }
+      pages.push(...newPages);
+      render();
+      for (const p of newPages) renderThumb(p);
+    } catch (e) {
+      console.error(e);
+      if (e && e.name === "PasswordException") {
+        showToast(`「${f.name}」はパスワード保護されています（読み込み非対応）`);
+      } else {
+        showToast(`「${f.name}」を読み込めませんでした`);
+      }
+    }
+  }
+  render();
+}
+
+async function renderThumb(pageObj) {
+  try {
+    const doc = files.get(pageObj.fileId).doc;
+    const pdfPage = await doc.getPage(pageObj.pageIndex + 1);
+    const viewport = pdfPage.getViewport({ scale: 1 });
+    const scale = 200 / viewport.width;
+    const vp = pdfPage.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = vp.width; canvas.height = vp.height;
+    await pdfPage.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    pageObj.thumb = canvas;
+    const wrap = grid.querySelector(`[data-id="${pageObj.id}"] .thumb-wrap`);
+    if (wrap) { wrap.innerHTML = ""; wrap.appendChild(canvas); applyRotation(pageObj); }
+  } catch (e) { console.error(e); }
+}
+
+function applyRotation(p) {
+  const c = grid.querySelector(`[data-id="${p.id}"] canvas`);
+  if (c) c.style.transform = `rotate(${p.rotation}deg)`;
+}
+
+// ---- 一覧描画 ---------------------------------------------
+function updateToolbar() {
+  const has = pages.length > 0;
+  const sel = pages.filter(p => p.selected).length;
+  $("countLabel").textContent = sel ? `ページ ${pages.length}（選択 ${sel}）` : `ページ ${pages.length}`;
+  $("btnClear").disabled = !has;
+  $("btnExportAll").disabled = !has;
+  $("btnSelAll").disabled = !has;
+  $("btnSelNone").disabled = !sel;
+  $("btnRotSel").disabled = !sel;
+  $("btnExportSel").disabled = !sel;
+  $("btnDelSel").disabled = !sel;
+}
+
+function movePage(p, dir) {
+  const from = pages.indexOf(p);
+  const to = from + dir;
+  if (to < 0 || to >= pages.length) return;
+  pages.splice(from, 1);
+  pages.splice(to, 0, p);
+  render();
+  // 移動後のカードが見える位置へ
+  const el = grid.querySelector(`[data-id="${p.id}"]`);
+  if (el) el.scrollIntoView({ block: "nearest" });
+}
+
+function render() {
+  const has = pages.length > 0;
+  dropzone.hidden = has;
+  grid.hidden = !has;
+  updateToolbar();
+
+  grid.innerHTML = "";
+  pages.forEach((p, idx) => {
+    const card = document.createElement("div");
+    card.className = "page-card" + (p.selected ? " selected" : "");
+    card.dataset.id = p.id;
+    card.setAttribute("role", "listitem");
+    card.setAttribute("aria-label", `ページ ${idx + 1}`);
+
+    const check = document.createElement("div");
+    check.className = "checkmark"; check.textContent = "✓";
+    card.appendChild(check);
+
+    const wrap = document.createElement("div");
+    wrap.className = "thumb-wrap";
+    if (p.thumb) wrap.appendChild(p.thumb);
+    // タップで選択切り替え
+    wrap.onclick = () => {
+      p.selected = !p.selected;
+      card.classList.toggle("selected", p.selected);
+      updateToolbar();
+    };
+    card.appendChild(wrap);
+
+    const meta = document.createElement("div");
+    meta.className = "card-meta";
+    const num = document.createElement("span");
+    num.className = "num"; num.textContent = idx + 1;
+    const src = document.createElement("span");
+    src.className = "src";
+    src.textContent = files.get(p.fileId)?.name || "";
+    meta.append(num, src);
+    card.appendChild(meta);
+
+    // 操作ボタン（常時表示）：← 閲覧 回転 削除 →
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const mk = (label, title, fn, cls) => {
+      const b = document.createElement("button");
+      b.className = "icon-btn" + (cls ? " " + cls : "");
+      b.textContent = label; b.title = title;
+      b.onclick = e => { e.stopPropagation(); fn(); };
+      return b;
+    };
+    actions.append(
+      mk("←", "左（前）へ移動", () => movePage(p, -1)),
+      mk("🔍", "閲覧", () => openViewer(pages.indexOf(p))),
+      mk("⟳", "90°回転", () => { p.rotation = (p.rotation + 90) % 360; applyRotation(p); }),
+      mk("×", "削除", () => { pages = pages.filter(x => x !== p); render(); }, "del"),
+      mk("→", "右（後）へ移動", () => movePage(p, 1))
+    );
+    card.appendChild(actions);
+
+    grid.appendChild(card);
+  });
+  pages.forEach(applyRotation);
+}
+
+// ---- ビューア ---------------------------------------------
+function openViewer(index) {
+  if (index < 0 || index >= pages.length) return;
+  viewerIndex = index;
+  viewerZoom = null;
+  viewer.classList.add("open");
+  renderViewerPage();
+}
+function closeViewer() {
+  viewer.classList.remove("open");
+  viewerIndex = -1;
+}
+
+async function renderViewerPage() {
+  if (viewerIndex < 0 || viewerIndex >= pages.length) return;
+  const token = ++viewerRenderToken;
+  const p = pages[viewerIndex];
+  const file = files.get(p.fileId);
+  $("vIndex").textContent = `${viewerIndex + 1} / ${pages.length}`;
+  $("vTitle").textContent = file.name;
+  $("vPrev").disabled = viewerIndex === 0;
+  $("vNext").disabled = viewerIndex === pages.length - 1;
+
+  try {
+    const pdfPage = await file.doc.getPage(p.pageIndex + 1);
+    const rotation = (pdfPage.rotate + p.rotation) % 360;
+    const base = pdfPage.getViewport({ scale: 1, rotation });
+
+    let scale;
+    if (viewerZoom === null) {
+      const availW = vStage.clientWidth - 24;
+      const availH = vStage.clientHeight - 24;
+      scale = Math.min(availW / base.width, availH / base.height);
+    } else {
+      scale = viewerZoom;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = pdfPage.getViewport({ scale: scale * dpr, rotation });
+
+    const off = document.createElement("canvas");
+    off.width = vp.width; off.height = vp.height;
+    await pdfPage.render({ canvasContext: off.getContext("2d"), viewport: vp }).promise;
+    if (token !== viewerRenderToken) return;
+
+    vCanvas.width = off.width; vCanvas.height = off.height;
+    vCanvas.style.width = (vp.width / dpr) + "px";
+    vCanvas.style.height = (vp.height / dpr) + "px";
+    vCanvas.getContext("2d").drawImage(off, 0, 0);
+    p.currentFitScale = scale;
+  } catch (e) {
+    console.error(e);
+    showToast("ページを表示できませんでした");
+  }
+}
+
+$("vClose").onclick = closeViewer;
+$("vPrev").onclick = () => { if (viewerIndex > 0) { viewerIndex--; viewerZoom = null; renderViewerPage(); } };
+$("vNext").onclick = () => { if (viewerIndex < pages.length - 1) { viewerIndex++; viewerZoom = null; renderViewerPage(); } };
+$("vZoomIn").onclick = () => {
+  const cur = viewerZoom ?? pages[viewerIndex]?.currentFitScale ?? 1;
+  viewerZoom = Math.min(cur * 1.3, 6);
+  renderViewerPage();
+};
+$("vZoomOut").onclick = () => {
+  const cur = viewerZoom ?? pages[viewerIndex]?.currentFitScale ?? 1;
+  viewerZoom = Math.max(cur / 1.3, 0.2);
+  renderViewerPage();
+};
+$("vZoomFit").onclick = () => { viewerZoom = null; renderViewerPage(); };
+
+// スワイプでページ送り＋ピンチでズーム
+let touchStartX = null, touchStartY = null;
+let pinchStartDist = null, pinchStartZoom = null;
+
+function dist(t) {
+  const dx = t[0].clientX - t[1].clientX;
+  const dy = t[0].clientY - t[1].clientY;
+  return Math.hypot(dx, dy);
+}
+
+vStage.addEventListener("touchstart", e => {
+  if (e.touches.length === 2) {
+    pinchStartDist = dist(e.touches);
+    pinchStartZoom = viewerZoom ?? pages[viewerIndex]?.currentFitScale ?? 1;
+  } else if (e.touches.length === 1) {
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+  }
+}, { passive: true });
+
+vStage.addEventListener("touchmove", e => {
+  if (e.touches.length === 2 && pinchStartDist) {
+    // プレビューはCSSで軽く反映（再描画はtouchendで）
+    const ratio = dist(e.touches) / pinchStartDist;
+    vCanvas.style.transformOrigin = "center top";
+    vCanvas.style.transform = `scale(${ratio})`;
+  }
+}, { passive: true });
+
+vStage.addEventListener("touchend", e => {
+  if (pinchStartDist && e.touches.length < 2) {
+    const m = vCanvas.style.transform.match(/scale\(([\d.]+)\)/);
+    const ratio = m ? parseFloat(m[1]) : 1;
+    vCanvas.style.transform = "";
+    viewerZoom = Math.min(Math.max(pinchStartZoom * ratio, 0.2), 6);
+    pinchStartDist = null;
+    renderViewerPage();
+    touchStartX = null;
+    return;
+  }
+  if (touchStartX !== null && e.changedTouches.length === 1) {
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    // ズーム中（横スクロール可能時）はスワイプ送りしない
+    const zoomedIn = vCanvas.clientWidth > vStage.clientWidth - 24;
+    if (!zoomedIn && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dx < 0) $("vNext").click(); else $("vPrev").click();
+    }
+  }
+  touchStartX = null;
+}, { passive: true });
+
+document.addEventListener("keydown", e => {
+  if (exportModal.classList.contains("open")) {
+    if (e.key === "Escape") closeExportModal();
+    return;
+  }
+  if (!viewer.classList.contains("open")) return;
+  if (e.key === "Escape") closeViewer();
+  if (e.key === "ArrowLeft") $("vPrev").click();
+  if (e.key === "ArrowRight") $("vNext").click();
+});
+window.addEventListener("resize", () => {
+  if (viewer.classList.contains("open") && viewerZoom === null) renderViewerPage();
+});
+
+// ---- 書き出しダイアログ -----------------------------------
+function openExportModal(target, filename) {
+  pendingExport = { target, filename };
+  $("exportTarget").textContent = `対象:${target.length}ページ → ${filename}`;
+  $("pw1").value = ""; $("pw2").value = "";
+  $("pwNote").classList.remove("show");
+  exportModal.classList.add("open");
+}
+function closeExportModal() {
+  exportModal.classList.remove("open");
+  pendingExport = null;
+}
+$("pw1").addEventListener("input", () => {
+  $("pwNote").classList.toggle("show", $("pw1").value.length > 0);
+});
+$("btnModalCancel").onclick = closeExportModal;
+exportModal.addEventListener("click", e => { if (e.target === exportModal) closeExportModal(); });
+
+$("btnModalExport").onclick = async () => {
+  if (!pendingExport) return;
+  const pw1 = $("pw1").value, pw2 = $("pw2").value;
+  if (pw1 !== pw2) { showToast("パスワードが一致しません"); return; }
+  const { target, filename } = pendingExport;
+  closeExportModal();
+  if (pw1) {
+    await exportProtected(target, filename, pw1);
+  } else {
+    await exportPlain(target, filename);
+  }
+};
+
+// ---- 書き出し（保護なし） ---------------------------------
+async function exportPlain(target, filename) {
+  try {
+    showToast("書き出し中…");
+    const out = await PDFDocument.create();
+    const srcDocs = new Map();
+    for (const p of target) {
+      if (!srcDocs.has(p.fileId)) {
+        srcDocs.set(p.fileId, await PDFDocument.load(files.get(p.fileId).bytes));
+      }
+    }
+    for (const p of target) {
+      const src = srcDocs.get(p.fileId);
+      const [copied] = await out.copyPages(src, [p.pageIndex]);
+      if (p.rotation) {
+        copied.setRotation(degrees((copied.getRotation().angle + p.rotation) % 360));
+      }
+      out.addPage(copied);
+    }
+    downloadBytes(await out.save(), filename);
+    showToast(`${target.length}ページを書き出しました`);
+  } catch (e) {
+    console.error(e);
+    showToast("書き出しに失敗しました（保護されたPDFの可能性があります）");
+  }
+}
+
+// ---- 書き出し(パスワード保護) ------------------------------
+async function exportProtected(target, filename, password) {
+  try {
+    showToast("パスワード保護PDFを作成中…（ページ数により時間がかかります）");
+    let doc = null;
+    const RENDER_SCALE = 2;
+    for (let i = 0; i < target.length; i++) {
+      const p = target[i];
+      const pdfPage = await files.get(p.fileId).doc.getPage(p.pageIndex + 1);
+      const rotation = (pdfPage.rotate + p.rotation) % 360;
+      const base = pdfPage.getViewport({ scale: 1, rotation });
+      const vp = pdfPage.getViewport({ scale: RENDER_SCALE, rotation });
+      const canvas = document.createElement("canvas");
+      canvas.width = vp.width; canvas.height = vp.height;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+
+      const w = base.width, h = base.height;
+      const orientation = w > h ? "l" : "p";
+      if (!doc) {
+        doc = new jsPDF({
+          unit: "pt",
+          format: [w, h],
+          orientation,
+          compress: true,
+          encryption: {
+            userPassword: password,
+            ownerPassword: password,
+            userPermissions: ["print", "copy"]
+          }
+        });
+      } else {
+        doc.addPage([w, h], orientation);
+      }
+      doc.addImage(canvas.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, w, h);
+      canvas.width = canvas.height = 0;
+    }
+    const name = filename.replace(/\.pdf$/i, "") + "（保護）.pdf";
+    doc.save(name);
+    showToast(`パスワード保護付きで${target.length}ページを書き出しました`);
+  } catch (e) {
+    console.error(e);
+    showToast("保護付き書き出しに失敗しました");
+  }
+}
+
+function downloadBytes(bytes, filename) {
+  const blob = new Blob([bytes], { type: "application/pdf" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ---- 全体イベント -----------------------------------------
+$("btnAdd").onclick = () => fileInput.click();
+$("btnAdd2").onclick = () => fileInput.click();
+fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ""; };
+
+$("btnClear").onclick = () => {
+  if (!confirm("読み込んだページをすべて消去します。よろしいですか？")) return;
+  pages = []; files.clear(); render();
+};
+$("btnSelAll").onclick = () => { pages.forEach(p => p.selected = true); render(); };
+$("btnSelNone").onclick = () => { pages.forEach(p => p.selected = false); render(); };
+$("btnRotSel").onclick = () => {
+  pages.filter(p => p.selected).forEach(p => { p.rotation = (p.rotation + 90) % 360; });
+  pages.forEach(applyRotation);
+};
+$("btnDelSel").onclick = () => { pages = pages.filter(p => !p.selected); render(); };
+$("btnExportAll").onclick = () => openExportModal([...pages], "編集済み.pdf");
+$("btnExportSel").onclick = () => openExportModal(pages.filter(p => p.selected), "抽出ページ.pdf");
+
+render();
+</script>
+</body>
+</html>
