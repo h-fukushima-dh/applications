@@ -414,6 +414,30 @@ function showToast(msg) {
 }
 
 // ---- 読み込み ---------------------------------------------
+// パスワード保護されたPDFは、パスワード入力を求めて開く
+async function openPdfWithPassword(bytes, name) {
+  let password;
+  let encrypted = false;
+  for (;;) {
+    try {
+      const doc = await pdfjsLib.getDocument({ data: bytes.slice(), password }).promise;
+      return { doc, encrypted };
+    } catch (e) {
+      if (e && e.name === "PasswordException") {
+        encrypted = true;
+        const msg = password === undefined
+          ? `「${name}」はパスワード保護されています。\nパスワードを入力してください：`
+          : `パスワードが違います。\n「${name}」のパスワードをもう一度入力してください：`;
+        const input = prompt(msg);
+        if (input === null || input === "") throw new Error("cancelled");
+        password = input;
+      } else {
+        throw e;
+      }
+    }
+  }
+}
+
 async function addFiles(fileList) {
   const pdfs = [...fileList].filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
   if (!pdfs.length) { showToast("PDFファイルを選択してください"); return; }
@@ -421,8 +445,8 @@ async function addFiles(fileList) {
     try {
       const bytes = new Uint8Array(await f.arrayBuffer());
       const fileId = nextFileId++;
-      const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
-      files.set(fileId, { name: f.name, bytes, doc });
+      const { doc, encrypted } = await openPdfWithPassword(bytes, f.name);
+      files.set(fileId, { name: f.name, bytes, doc, encrypted });
       const newPages = [];
       for (let i = 0; i < doc.numPages; i++) {
         newPages.push({ id: nextPageId++, fileId, pageIndex: i, rotation: 0, selected: false });
@@ -432,8 +456,8 @@ async function addFiles(fileList) {
       for (const p of newPages) renderThumb(p);
     } catch (e) {
       console.error(e);
-      if (e && e.name === "PasswordException") {
-        showToast(`「${f.name}」はパスワード保護されています（読み込み非対応）`);
+      if (e && e.message === "cancelled") {
+        showToast(`「${f.name}」の読み込みを中止しました`);
       } else {
         showToast(`「${f.name}」を読み込めませんでした`);
       }
@@ -725,24 +749,44 @@ async function exportPlain(target, filename) {
     showToast("書き出し中…");
     const out = await PDFDocument.create();
     const srcDocs = new Map();
+    let hadEncrypted = false;
     for (const p of target) {
-      if (!srcDocs.has(p.fileId)) {
-        srcDocs.set(p.fileId, await PDFDocument.load(files.get(p.fileId).bytes));
+      const file = files.get(p.fileId);
+      if (file.encrypted) {
+        // 保護元ファイルはそのままコピーできないため、ページを高解像度画像にして埋め込む
+        hadEncrypted = true;
+        const pdfPage = await file.doc.getPage(p.pageIndex + 1);
+        const rotation = (pdfPage.rotate + p.rotation) % 360;
+        const base = pdfPage.getViewport({ scale: 1, rotation });
+        const vp = pdfPage.getViewport({ scale: 2, rotation });
+        const canvas = document.createElement("canvas");
+        canvas.width = vp.width; canvas.height = vp.height;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+        const jpg = await out.embedJpg(canvas.toDataURL("image/jpeg", 0.9));
+        const page = out.addPage([base.width, base.height]);
+        page.drawImage(jpg, { x: 0, y: 0, width: base.width, height: base.height });
+        canvas.width = canvas.height = 0;
+      } else {
+        if (!srcDocs.has(p.fileId)) {
+          srcDocs.set(p.fileId, await PDFDocument.load(file.bytes));
+        }
+        const [copied] = await out.copyPages(srcDocs.get(p.fileId), [p.pageIndex]);
+        if (p.rotation) {
+          copied.setRotation(degrees((copied.getRotation().angle + p.rotation) % 360));
+        }
+        out.addPage(copied);
       }
-    }
-    for (const p of target) {
-      const src = srcDocs.get(p.fileId);
-      const [copied] = await out.copyPages(src, [p.pageIndex]);
-      if (p.rotation) {
-        copied.setRotation(degrees((copied.getRotation().angle + p.rotation) % 360));
-      }
-      out.addPage(copied);
     }
     downloadBytes(await out.save(), filename);
-    showToast(`${target.length}ページを書き出しました`);
+    showToast(hadEncrypted
+      ? `${target.length}ページを書き出しました（保護元PDFのページは画像化されています）`
+      : `${target.length}ページを書き出しました`);
   } catch (e) {
     console.error(e);
-    showToast("書き出しに失敗しました（保護されたPDFの可能性があります）");
+    showToast("書き出しに失敗しました");
   }
 }
 
